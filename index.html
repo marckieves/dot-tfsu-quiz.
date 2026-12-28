@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
   <title>DOT-TFSU NCR Quiz</title>
   <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
@@ -89,6 +89,20 @@
     .skin-preview { display:block; font-size:30px; }
     .chat-panel { max-height:150px; overflow:auto; border:1px solid #d9e2ec; border-radius:10px; padding:8px; background:#f8fafc; text-align:left; }
     .chat-row { margin:4px 0; }
+    body { min-width:0; overflow-x:hidden; }
+    header, main, .card, .grid, .shop-grid { max-width:100%; }
+    .grid { min-width:0; }
+    input, textarea, select, button { max-width:100%; }
+    .tiles { min-width:0; }
+    @media(max-width:800px) {
+      header { position:sticky; top:0; z-index:40; }
+      main { padding:10px; }
+      .card { border-radius:14px; padding:12px; }
+      .room { align-items:flex-start; }
+      .lobby-avatars { gap:6px; }
+      .avatar-player { min-width:48px; }
+      .tiles { grid-template-columns:1fr 1fr; }
+    }
     @media(max-width:430px) {
       .shop-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
       .shop-item { min-height:76px; padding:4px; }
@@ -257,8 +271,13 @@
           <button class="btn" onclick="sendEmoji('👏')">👏</button>
           <button class="btn" onclick="sendEmoji('🎉')">🎉</button>
           <button class="btn" onclick="sendEmoji('😂')">😂</button>
+          <button id="game-mic-btn" class="btn primary" onclick="toggleMic()">Mic Off</button>
         </div>
         <div id="game-chat-panel" class="chat-panel" style="margin-top:8px"></div>
+        <div style="display:flex;gap:6px;margin-top:8px">
+          <input id="game-chat-input" maxlength="120" placeholder="Chat during the quiz">
+          <button class="btn primary" onclick="sendChat()">Send</button>
+        </div>
       </div>
       <div id="end-screen" class="hidden">
         <h2>Quiz Finished</h2>
@@ -273,7 +292,7 @@ const STORAGE_KEY = 'dot_tfsu_ncr_quiz';
 const ADMIN_USERNAME = 'DOTADMIN';
 const ADMIN_PASSWORD = 'DOT2026';
 let questions = [], editingIndex = -1, currentImageBase64 = '';
-let peer, roomCode = '', players = {}, pendingPlayers = {}, joinPolicy = 'auto';
+let peer, roomCode = '', players = {}, pendingPlayers = {}, lostPlayers = {}, joinPolicy = 'auto';
 let deck = [], current = -1, active = false, hostReady = false;
 let hostConnection, nickname = '', score = 0, streak = 0, answered = false;
 let playerRequestedNext = false;
@@ -555,6 +574,10 @@ function initHost() {
   peer.on('connection', connection => {
     connection.on('data', data => hostReceive(connection,data));
     connection.on('close', () => {
+      const player = players[connection.peer] || pendingPlayers[connection.peer];
+      if (player) {
+        lostPlayers[connection.peer] = { ...player, lostAt:new Date().toISOString() };
+      }
       delete players[connection.peer];
       delete pendingPlayers[connection.peer];
       renderPlayers();
@@ -592,6 +615,10 @@ function renderPlayers() {
     ranking.innerHTML = sorted.length
       ? sorted.map((p,i) => `<div><strong>#${i+1}</strong> ${escapeHtml(p.nickname)} — ${p.score} pts — ${p.answered ? 'Answered' : 'Still playing'}</div>`).join('')
       : 'Waiting for players...';
+    const lost = Object.values(lostPlayers);
+    if (lost.length) {
+      ranking.innerHTML += '<h5>Signal lost / disconnected</h5>' + lost.map(p => `<div style="color:var(--red)">⚠ ${escapeHtml(p.nickname)} - status unavailable</div>`).join('');
+    }
   }
 }
 
@@ -614,6 +641,10 @@ function updateJoinPolicy() {
 function acceptPlayer(peerId) {
   const request = pendingPlayers[peerId];
   if (!request) return;
+  if (Object.keys(players).length >= 30) {
+    request.connection.send({type:'ROOM_FULL'});
+    return;
+  }
   const connection = request.connection;
   if (players[peerId]) {
     delete pendingPlayers[peerId];
@@ -663,9 +694,9 @@ function broadcastChat(nickname, text) {
 function renderLobbyAvatars(lobby) {
   const lobbyTarget = document.getElementById('lobby-avatars');
   const gameTarget = document.getElementById('game-avatar-strip');
-  const animals = {lion:'🦁',panda:'🐼',fox:'🦊',dog:'🐶',cat:'🐱',bunny:'🐰'};
+  const animals = {lion:'🦁',panda:'🐼',fox:'🦊',dog:'🐶',cat:'🐱',bunny:'🐰',tiger:'🐯',bear:'🐻',koala:'🐨',pig:'🐷',frog:'🐸',monkey:'🐵',penguin:'🐧',chick:'🐥',cow:'🐮','pig-nose':'🐽',horse:'🐴',unicorn:'🦄',zebra:'🦓',giraffe:'🦒',elephant:'🐘',rhino:'🦏',hippo:'🦛',gorilla:'🦍',hamster:'🐹',mouse:'🐭',hedgehog:'🦔',otter:'🦦',seal:'🦭',whale:'🐳'};
   const html = lobby.map(p =>
-    `<div class="avatar-player" data-nickname="${escapeHtml(p.nickname)}"><div class="animal-preview"><span class="animal-face">${animals[p.avatar] || animals.lion}</span></div><small>${escapeHtml(p.nickname)}</small></div>`
+    `<div class="avatar-player" data-peer="${escapeHtml(p.peerId || '')}" data-nickname="${escapeHtml(p.nickname)}"><div class="animal-preview"><span class="animal-face">${animals[p.avatar] || animals.lion}</span></div><small>${escapeHtml(p.nickname)}</small></div>`
   ).join('');
   if (lobbyTarget) lobbyTarget.innerHTML = html;
   if (gameTarget) gameTarget.innerHTML = html;
@@ -683,9 +714,20 @@ function addChatMessage(nickname, text) {
 }
 
 function hostReceive(connection,data) {
-  if (data.type === 'JOIN') {
+  if (data.type === 'LEAVE') {
+    delete players[connection.peer];
+    delete pendingPlayers[connection.peer];
+    delete lostPlayers[connection.peer];
+    renderPlayers();
+    broadcastLobby();
+  } else if (data.type === 'JOIN') {
     const name = String(data.nickname || '').trim().slice(0,24);
     if (!name) return;
+    if (Object.keys(players).length >= 30) {
+      connection.send({type:'ROOM_FULL'});
+      return;
+    }
+    delete lostPlayers[connection.peer];
     if (players[connection.peer] || pendingPlayers[connection.peer]) {
       if (players[connection.peer]) connection.send({type:'JOINED', nickname:players[connection.peer].nickname});
       else connection.send({type:'WAITING_APPROVAL', nickname:pendingPlayers[connection.peer].nickname});
@@ -732,7 +774,7 @@ function hostReceive(connection,data) {
     if (correct) { player.streak++; player.score += 100; }
     else player.streak = 0;
     connection.send({type:'RESULT', correct, score:player.score, streak:player.streak, answer:q.type === 'mc' ? q.options[q.correct] : q.answerText});
-    if (correct) Object.values(players).forEach(p => p.connection.send({type:'DANCE', nickname:player.nickname}));
+    if (correct) Object.values(players).forEach(p => p.connection.send({type:'DANCE', peerId:player.peerId, nickname:player.nickname}));
     renderPlayers();
   }
 }
@@ -874,14 +916,13 @@ function joinRoom() {
   clientPeer.on('open', () => {
     hostConnection = clientPeer.connect('DOTNCR-' + code, {reliable:true});
     hostConnection.on('open', () => {
-      joined = true;
-      joiningInProgress = false;
-      clearTimeout(timeout);
       hostConnection.send({type:'JOIN', nickname, avatar:selectedAvatar});
     });
     hostConnection.on('data', data => {
       handlePlayerData(data);
       if (['JOINED','WAITING_APPROVAL','REJECTED'].includes(data.type)) {
+        joined = true;
+        joiningInProgress = false;
         clearTimeout(timeout);
         btn.disabled = false;
       }
@@ -893,6 +934,9 @@ function joinRoom() {
       btn.disabled = false;
     });
     hostConnection.on('close', () => {
+      joiningInProgress = false;
+      const btn = document.querySelector('#join-screen .primary');
+      if (btn) btn.disabled = false;
       if (!document.getElementById('game-screen').classList.contains('hidden')) {
         document.getElementById('join-error').textContent = 'The host disconnected.';
       }
@@ -907,9 +951,13 @@ function joinRoom() {
 }
 
 function handlePlayerData(data) {
-  if (data.type === 'DANCE') {
+  if (data.type === 'ROOM_FULL') {
+    joiningInProgress = false;
+    document.getElementById('join-error').textContent = 'This room is full. Maximum 30 players.';
+    document.querySelector('#join-screen .primary').disabled = false;
+  } else if (data.type === 'DANCE') {
     const target = Array.from(document.querySelectorAll('.avatar-player')).find(node =>
-      node.dataset.nickname === data.nickname
+      (data.peerId && node.dataset.peer === data.peerId) || (!data.peerId && node.dataset.nickname === data.nickname)
     );
     if (target) {
       target.classList.add('dancing');
@@ -1016,7 +1064,9 @@ function handlePlayerData(data) {
 
 function sendChat() {
   if (!hostConnection) return toast('The host is not connected.');
-  const input = document.getElementById('chat-input');
+  const input = document.getElementById('chat-input') && !document.getElementById('chat-input').closest('.hidden')
+    ? document.getElementById('chat-input')
+    : document.getElementById('game-chat-input');
   const text = input ? input.value.trim() : '';
   if (!text) return;
   hostConnection.send({type:'CHAT', text});
@@ -1032,7 +1082,7 @@ function sendEmoji(emoji) {
 }
 
 async function toggleMic() {
-  const button = document.getElementById('mic-btn');
+  const buttons = [document.getElementById('mic-btn'), document.getElementById('game-mic-btn')];
   if (micStream) {
     micStream.getTracks().forEach(track => track.stop());
     micStream = null;
@@ -1040,7 +1090,7 @@ async function toggleMic() {
     micCalls = [];
     if (micCall) micCall.close();
     micCall = null;
-    if (button) button.textContent = 'Mic Off';
+    buttons.forEach(button => { if (button) button.textContent = 'Mic Off'; });
     return;
   }
   if (!navigator.mediaDevices?.getUserMedia) return toast('Microphone is not supported in this browser.');
@@ -1055,7 +1105,7 @@ async function toggleMic() {
         micCalls.push(clientPeer.call(peerId, micStream));
       }
     });
-    if (button) button.textContent = 'Mic On';
+    buttons.forEach(button => { if (button) button.textContent = 'Mic On'; });
   } catch (error) {
     toast('Microphone permission was not granted.');
   }
@@ -1116,6 +1166,13 @@ document.addEventListener('paste', event => {
       toast('Pasted image added.');
     }
   }
+});
+
+window.addEventListener('beforeunload', () => {
+  if (hostConnection) {
+    try { hostConnection.send({type:'LEAVE'}); } catch (error) {}
+  }
+  if (micStream) micStream.getTracks().forEach(track => track.stop());
 });
 
 window.addEventListener('DOMContentLoaded', () => {
