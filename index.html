@@ -59,7 +59,7 @@
     .airport-lobby:before { content:"✈"; position:absolute; right:18px; top:18px; font-size:52px; filter:drop-shadow(0 5px 3px #102a4333); }
     .runway-markers { position:absolute; left:0; right:0; bottom:28px; height:4px; background:repeating-linear-gradient(90deg,#fff 0 26px,transparent 26px 52px); }
     .lobby-avatars { position:absolute; left:12px; right:12px; bottom:38px; display:flex; align-items:flex-end; justify-content:center; gap:12px; flex-wrap:wrap; }
-    .avatar-player { text-align:center; font-weight:800; color:var(--navy); min-width:58px; }
+    .avatar-player { position:relative; text-align:center; font-weight:800; color:var(--navy); min-width:58px; }
     .avatar-person { position:relative; width:54px; height:92px; margin:auto; filter:drop-shadow(0 5px 4px #102a4333); }
     .avatar-head { position:absolute; left:15px; top:2px; width:24px; height:24px; border-radius:50%; background:var(--avatar-skin,#F1C27D); border:1px solid #8D5A35; }
     .avatar-hair { position:absolute; left:15px; top:-1px; width:24px; height:9px; border-radius:13px 13px 4px 4px; background:#3B2520; }
@@ -67,6 +67,7 @@
     .avatar-pants { position:absolute; left:13px; top:59px; width:28px; height:22px; background:var(--avatar-pants,#17324D); clip-path:polygon(0 0,100% 0,88% 100%,56% 100%,50% 20%,44% 100%,12% 100%); }
     .avatar-shoes { position:absolute; left:10px; bottom:0; width:34px; height:7px; border-radius:4px; background:#263238; }
     .avatar-player.dancing .avatar-person { animation:dance .55s ease-in-out infinite alternate; }
+    .mic-badge { position:absolute; right:-4px; top:-4px; min-width:22px; height:22px; display:grid; place-items:center; border-radius:50%; background:#FFFFFF; box-shadow:0 3px 8px #102a4333; font-size:14px; }
     @keyframes dance { from { transform:translateY(0) rotate(-8deg); } to { transform:translateY(-12px) rotate(8deg); } }
     .outfit-preview { position:relative; display:block; width:46px; height:58px; margin:0 auto 3px; transform:scale(.78); transform-origin:center bottom; }
     .outfit-preview .mini-head { position:absolute; left:12px; top:2px; width:22px; height:22px; border-radius:50%; background:var(--preview-skin,#F1C27D); border:2px solid #8D5A35; box-shadow:inset -4px -3px 0 #00000012; z-index:2; }
@@ -192,6 +193,16 @@
             <option value="auto" selected>Accept automatically</option>
             <option value="manual">Ask me to accept players</option>
           </select>
+          <label for="question-limit">Number of questions</label>
+          <select id="question-limit" onchange="updateQuestionLimit()">
+            <option value="all" selected>Use all questions</option>
+            <option value="5">5 questions</option>
+            <option value="10">10 questions</option>
+            <option value="15">15 questions</option>
+            <option value="20">20 questions</option>
+            <option value="25">25 questions</option>
+            <option value="30">30 questions</option>
+          </select>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
             <div class="card" style="margin:0;padding:12px">
               <h4 style="margin:0 0 8px">Accepted: <span id="player-count">0</span></h4>
@@ -248,6 +259,7 @@
           <button class="btn" onclick="sendEmoji('✈️')">✈️</button>
           <button class="btn" onclick="sendEmoji('😂')">😂</button>
           <button id="mic-btn" class="btn primary" onclick="toggleMic()">Mic Off</button>
+          <button id="speaker-btn" class="btn" onclick="toggleSpeakers()">🔊 Speakers On</button>
         </div>
         <div id="chat-panel" class="chat-panel"></div>
         <div style="display:flex;gap:6px;margin-top:8px">
@@ -272,6 +284,7 @@
           <button class="btn" onclick="sendEmoji('🎉')">🎉</button>
           <button class="btn" onclick="sendEmoji('😂')">😂</button>
           <button id="game-mic-btn" class="btn primary" onclick="toggleMic()">Mic Off</button>
+          <button id="game-speaker-btn" class="btn" onclick="toggleSpeakers()">🔊 Speakers On</button>
         </div>
         <div id="game-chat-panel" class="chat-panel" style="margin-top:8px"></div>
         <div style="display:flex;gap:6px;margin-top:8px">
@@ -293,6 +306,7 @@ const ADMIN_USERNAME = 'DOTADMIN';
 const ADMIN_PASSWORD = 'DOT2026';
 let questions = [], editingIndex = -1, currentImageBase64 = '';
 let peer, roomCode = '', players = {}, pendingPlayers = {}, lostPlayers = {}, joinPolicy = 'auto';
+let questionLimit = 'all';
 let deck = [], current = -1, active = false, hostReady = false;
 let hostConnection, nickname = '', score = 0, streak = 0, answered = false;
 let playerRequestedNext = false;
@@ -304,6 +318,9 @@ let micCall = null;
 let clientPeer = null;
 let micCalls = [];
 let lobbyPeerIds = [];
+let lobbyPlayerNames = {};
+let speakersMuted = false;
+let micPeerNames = {};
 
 function loginAdmin() {
   const username = document.getElementById('admin-user').value.trim();
@@ -590,7 +607,14 @@ function initHost() {
       const audio = document.createElement('audio');
       audio.srcObject = stream;
       audio.autoplay = true;
-      audio.muted = false;
+      audio.muted = speakersMuted;
+      audio.dataset.speakerPeer = call.peer;
+      const speaker = players[call.peer] || pendingPlayers[call.peer];
+      const speakerName = speaker ? speaker.nickname : 'Player';
+      audio.setAttribute('aria-label', `${speakerName} microphone`);
+      audio.title = `${speakerName} microphone`;
+      micPeerNames[call.peer] = speakerName;
+      addChatMessage(speakerName, 'Mic On');
       document.body.appendChild(audio);
     });
   });
@@ -636,6 +660,20 @@ function updateJoinPolicy() {
     Object.entries(pendingPlayers).forEach(([peerId,p]) => acceptPlayer(peerId));
   }
   toast(joinPolicy === 'auto' ? 'Players will join automatically.' : 'You will approve each player.');
+}
+
+function updateQuestionLimit() {
+  questionLimit = document.getElementById('question-limit').value;
+  if (questionLimit !== 'all') {
+    const limit = Number(questionLimit);
+    if (limit > questions.length) {
+      toast(`You only have ${questions.length} saved question${questions.length === 1 ? '' : 's'}.`);
+    } else {
+      toast(`${limit} questions selected.`);
+    }
+  } else {
+    toast(`All ${questions.length} questions selected.`);
+  }
 }
 
 function acceptPlayer(peerId) {
@@ -689,6 +727,13 @@ function sendHostChat() {
 function broadcastChat(nickname, text) {
   Object.values(players).forEach(p => p.connection.send({type:'CHAT', nickname, text}));
   addChatMessage(nickname, text);
+}
+
+function broadcastMicStatus(peerId, nickname, on) {
+  micPeerNames[peerId] = nickname;
+  Object.values(players).forEach(p => p.connection.send({type:'MIC_STATUS', peerId, nickname, on}));
+  addChatMessage(nickname, on ? 'has opened the microphone' : 'has muted the microphone');
+  renderLobbyAvatars(Object.values(players).map(p => ({nickname:p.nickname, avatar:p.avatar || 'lion', peerId:p.peerId, micOn:micPeerNames[p.peerId]})));
 }
 
 function renderLobbyAvatars(lobby) {
@@ -749,6 +794,10 @@ function hostReceive(connection,data) {
     const text = String(data.text || '').trim().slice(0,120);
     if (!text) return;
     broadcastChat(player.nickname, text);
+  } else if (data.type === 'MIC_STATUS') {
+    const player = players[connection.peer];
+    if (!player) return;
+    broadcastMicStatus(connection.peer, player.nickname, Boolean(data.on));
   } else if (data.type === 'PLAYER_NEXT') {
     if (!active) return;
     const player = players[connection.peer];
@@ -781,7 +830,12 @@ function hostReceive(connection,data) {
 
 function startGame() {
   if (!questions.length) return toast('Add at least one question first.');
-  deck = shuffle(questions).map(q => {
+  let selectedQuestions = shuffle(questions);
+  if (questionLimit !== 'all') {
+    const limit = Number(questionLimit);
+    if (limit > 0) selectedQuestions = selectedQuestions.slice(0, Math.min(limit, selectedQuestions.length));
+  }
+  deck = selectedQuestions.map(q => {
     if (q.type !== 'mc') return {...q};
     const choices = q.options.map((text,i) => ({text, correct:i === q.correct}));
     const shuffled = shuffle(choices);
@@ -899,6 +953,11 @@ function joinRoom() {
       const audio = document.createElement('audio');
       audio.srcObject = stream;
       audio.autoplay = true;
+      audio.muted = speakersMuted;
+      const speakerName = lobbyPlayerNames[call.peer] || 'Player';
+      audio.dataset.speakerPeer = call.peer;
+      audio.setAttribute('aria-label', `${speakerName} microphone`);
+      audio.title = `${speakerName} microphone`;
       document.body.appendChild(audio);
     });
   });
@@ -951,7 +1010,20 @@ function joinRoom() {
 }
 
 function handlePlayerData(data) {
-  if (data.type === 'ROOM_FULL') {
+  if (data.type === 'MIC_STATUS') {
+    micPeerNames[data.peerId] = data.nickname;
+    const target = Array.from(document.querySelectorAll('.avatar-player')).find(node => node.dataset.peer === data.peerId);
+    if (target) {
+      let badge = target.querySelector('.mic-badge');
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'mic-badge';
+        target.appendChild(badge);
+      }
+      badge.textContent = data.on ? '🎤' : '';
+    }
+    addChatMessage(data.nickname, data.on ? 'Mic On' : 'Mic Off');
+  } else if (data.type === 'ROOM_FULL') {
     joiningInProgress = false;
     document.getElementById('join-error').textContent = 'This room is full. Maximum 30 players.';
     document.querySelector('#join-screen .primary').disabled = false;
@@ -987,6 +1059,8 @@ function handlePlayerData(data) {
   } else if (data.type === 'LOBBY_PLAYERS') {
     renderLobbyAvatars(data.lobby);
     lobbyPeerIds = data.lobby.map(p => p.peerId).filter(Boolean);
+    lobbyPlayerNames = {};
+    data.lobby.forEach(p => { lobbyPlayerNames[p.peerId] = p.nickname; });
   } else if (data.type === 'CHAT') {
     addChatMessage(data.nickname, data.text);
   } else if (data.type === 'WAITING_APPROVAL') {
@@ -1081,6 +1155,21 @@ function sendEmoji(emoji) {
   setTimeout(() => targets.forEach(node => node.classList.remove('dancing')), 900);
 }
 
+function toggleSpeakers() {
+  speakersMuted = !speakersMuted;
+  document.querySelectorAll('audio').forEach(audio => {
+    audio.muted = speakersMuted;
+  });
+  const buttons = [
+    document.getElementById('speaker-btn'),
+    document.getElementById('game-speaker-btn')
+  ];
+  buttons.forEach(button => {
+    if (button) button.textContent = speakersMuted ? '🔇 Speakers Off' : '🔊 Speakers On';
+  });
+  toast(speakersMuted ? 'Incoming voices muted.' : 'Incoming voices on.');
+}
+
 async function toggleMic() {
   const buttons = [document.getElementById('mic-btn'), document.getElementById('game-mic-btn')];
   if (micStream) {
@@ -1090,13 +1179,17 @@ async function toggleMic() {
     micCalls = [];
     if (micCall) micCall.close();
     micCall = null;
+    if (hostConnection) hostConnection.send({type:'MIC_STATUS', on:false});
     buttons.forEach(button => { if (button) button.textContent = 'Mic Off'; });
     return;
   }
   if (!navigator.mediaDevices?.getUserMedia) return toast('Microphone is not supported in this browser.');
   if (!hostConnection) return toast('Join the room before using the microphone.');
   try {
-    micStream = await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},
+      video:false
+    });
     const hostId = 'DOTNCR-' + document.getElementById('join-code').value.trim().toUpperCase();
     micCall = clientPeer.call(hostId, micStream);
     micCalls.push(micCall);
@@ -1105,6 +1198,7 @@ async function toggleMic() {
         micCalls.push(clientPeer.call(peerId, micStream));
       }
     });
+    if (hostConnection) hostConnection.send({type:'MIC_STATUS', on:true});
     buttons.forEach(button => { if (button) button.textContent = 'Mic On'; });
   } catch (error) {
     toast('Microphone permission was not granted.');
