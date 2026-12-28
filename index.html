@@ -83,7 +83,7 @@
     #countdown-overlay { position:fixed; inset:0; z-index:100; display:grid; place-items:center; background:rgba(7,23,43,.72); color:white; text-align:center; opacity:0; pointer-events:none; transition:.2s; }
     #countdown-overlay.show { opacity:1; pointer-events:auto; }
     #countdown-number { font-size:120px; line-height:1; color:var(--gold); text-shadow:0 10px 30px #000; }
-    .shop-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+    .shop-grid { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:6px; max-height:220px; overflow-y:auto; padding:4px; }
     .shop-item { min-height:82px; border:1px solid #d9e2ec; border-radius:12px; padding:5px; text-align:center; background:linear-gradient(180deg,#F7FCFF,#FFFFFF); overflow:hidden; }
     .shop-item.selected { border:2px solid var(--gold); }
     .skin-preview { display:block; font-size:30px; }
@@ -218,8 +218,6 @@
         <input id="nickname" maxlength="24">
         <label>Choose avatar</label>
         <div id="avatar-picker" class="shop-grid"></div>
-        <label>Avatar clothes (buy with points)</label>
-        <div id="skin-shop" class="shop-grid"></div>
         <p style="margin-top:8px">Points: <strong id="player-wallet">0</strong></p>
         <button class="btn primary" style="margin-top:12px" onclick="joinRoom()">Join</button>
         <p id="join-error"></p>
@@ -281,8 +279,6 @@ let hostConnection, nickname = '', score = 0, streak = 0, answered = false;
 let playerRequestedNext = false;
 let selectedAvatar = 'lion';
 let joiningInProgress = false;
-let selectedSkin = 'teal';
-let ownedSkins = ['teal'];
 let playerWallet = 0;
 let micStream = null;
 let micCall = null;
@@ -325,30 +321,27 @@ function openAdminLogin() {
 
 function renderAvatarShop() {
   const avatars = [
-    {id:'lion',emoji:'🦁',name:'Lion'},
-    {id:'panda',emoji:'🐼',name:'Panda'},
-    {id:'fox',emoji:'🦊',name:'Fox'},
-    {id:'dog',emoji:'🐶',name:'Dog'},
-    {id:'cat',emoji:'🐱',name:'Cat'},
-    {id:'bunny',emoji:'🐰',name:'Bunny'}
+    {id:'lion',emoji:'🦁',name:'Lion'}, {id:'panda',emoji:'🐼',name:'Panda'},
+    {id:'fox',emoji:'🦊',name:'Fox'}, {id:'dog',emoji:'🐶',name:'Dog'},
+    {id:'cat',emoji:'🐱',name:'Cat'}, {id:'bunny',emoji:'🐰',name:'Bunny'},
+    {id:'tiger',emoji:'🐯',name:'Tiger'}, {id:'bear',emoji:'🐻',name:'Bear'},
+    {id:'koala',emoji:'🐨',name:'Koala'}, {id:'pig',emoji:'🐷',name:'Pig'},
+    {id:'frog',emoji:'🐸',name:'Frog'}, {id:'monkey',emoji:'🐵',name:'Monkey'},
+    {id:'penguin',emoji:'🐧',name:'Penguin'}, {id:'chick',emoji:'🐥',name:'Chick'},
+    {id:'cow',emoji:'🐮',name:'Cow'}, {id:'pig-nose',emoji:'🐽',name:'Piglet'},
+    {id:'horse',emoji:'🐴',name:'Horse'}, {id:'unicorn',emoji:'🦄',name:'Unicorn'},
+    {id:'zebra',emoji:'🦓',name:'Zebra'}, {id:'giraffe',emoji:'🦒',name:'Giraffe'},
+    {id:'elephant',emoji:'🐘',name:'Elephant'}, {id:'rhino',emoji:'🦏',name:'Rhino'},
+    {id:'hippo',emoji:'🦛',name:'Hippo'}, {id:'gorilla',emoji:'🦍',name:'Gorilla'},
+    {id:'hamster',emoji:'🐹',name:'Hamster'}, {id:'mouse',emoji:'🐭',name:'Mouse'},
+    {id:'hedgehog',emoji:'🦔',name:'Hedgehog'}, {id:'otter',emoji:'🦦',name:'Otter'},
+    {id:'seal',emoji:'🦭',name:'Seal'}, {id:'whale',emoji:'🐳',name:'Whale'}
   ];
   const picker = document.getElementById('avatar-picker');
   if (picker) picker.innerHTML = avatars.map((avatar,i) =>
     `<button type="button" class="shop-item ${selectedAvatar === avatar.id ? 'selected' : ''}" onclick="selectAvatar('${avatar.id}')"><span class="animal-preview"><span class="animal-face">${avatar.emoji}</span><span class="animal-shirt"></span></span><strong>${avatar.name}</strong></button>`
   ).join('');
 
-  const skins = [
-    {id:'teal',name:'DOT Teal',price:0,color:'#0097A7'},
-    {id:'gold',name:'Gold',price:100,color:'#FDB913'},
-    {id:'navy',name:'Navy',price:200,color:'#0B1F3A'},
-    {id:'red',name:'Coral',price:300,color:'#D64550'},
-    {id:'green',name:'Island Green',price:400,color:'#168C5A'},
-    {id:'blue',name:'Ocean Blue',price:500,color:'#1D63B8'}
-  ];
-  const shop = document.getElementById('skin-shop');
-  if (shop) shop.innerHTML = skins.map(skin =>
-    `<button type="button" class="shop-item ${selectedSkin === skin.id ? 'selected' : ''}" onclick="buySkin('${skin.id}',${skin.price})"><span class="outfit-preview"><span class="mini-ears"></span><span class="mini-head"></span><span class="mini-hair"></span><span class="mini-shirt" style="background:${skin.color}"></span><span class="mini-pants"></span><span class="mini-shoes"></span></span><strong>${skin.name}</strong><br>${ownedSkins.includes(skin.id) ? 'Owned' : skin.price + ' pts'}</button>`
-  ).join('');
   const wallet = document.getElementById('player-wallet');
   if (wallet) wallet.textContent = playerWallet;
 }
@@ -356,20 +349,6 @@ function renderAvatarShop() {
 function selectAvatar(avatar) {
   selectedAvatar = avatar;
   renderAvatarShop();
-}
-
-function buySkin(id, price) {
-  if (!ownedSkins.includes(id)) {
-    if (playerWallet < price) return toast(`Need ${price} points.`);
-    playerWallet -= price;
-    ownedSkins.push(id);
-    localStorage.setItem('dot_avatar_wallet', String(playerWallet));
-    localStorage.setItem('dot_avatar_owned', JSON.stringify(ownedSkins));
-  }
-  selectedSkin = id;
-  localStorage.setItem('dot_avatar_selected', selectedSkin);
-  renderAvatarShop();
-  toast('Avatar clothes updated.');
 }
 
 function handleQuestionImage(event) {
@@ -640,7 +619,7 @@ function acceptPlayer(peerId) {
     delete pendingPlayers[peerId];
     return;
   }
-  players[peerId] = { peerId, nickname:request.nickname, avatar:request.avatar || 'lion', skin:request.skin || 'teal', score:0, streak:0, answered:false, viewIndex:0, connection };
+  players[peerId] = { peerId, nickname:request.nickname, avatar:request.avatar || 'lion', score:0, streak:0, answered:false, viewIndex:0, connection };
   delete pendingPlayers[peerId];
   connection.send({type:'JOINED', nickname:request.nickname});
   renderPlayers();
@@ -661,7 +640,6 @@ function broadcastLobby() {
   const lobby = Object.values(players).map(p => ({
     nickname:p.nickname,
     avatar:p.avatar || 'lion',
-    skin:p.skin || 'teal',
     score:p.score,
     peerId:p.peerId
   }));
@@ -685,10 +663,9 @@ function broadcastChat(nickname, text) {
 function renderLobbyAvatars(lobby) {
   const lobbyTarget = document.getElementById('lobby-avatars');
   const gameTarget = document.getElementById('game-avatar-strip');
-  const colors = {teal:'#0097A7',gold:'#FDB913',navy:'#0B1F3A',red:'#D64550',green:'#168C5A',blue:'#1D63B8'};
   const animals = {lion:'🦁',panda:'🐼',fox:'🦊',dog:'🐶',cat:'🐱',bunny:'🐰'};
   const html = lobby.map(p =>
-    `<div class="avatar-player" data-nickname="${escapeHtml(p.nickname)}"><div class="animal-preview" style="--avatar-shirt:${colors[p.skin] || colors.teal}"><span class="animal-face">${animals[p.avatar] || animals.lion}</span><span class="animal-shirt"></span></div><small>${escapeHtml(p.nickname)}</small></div>`
+    `<div class="avatar-player" data-nickname="${escapeHtml(p.nickname)}"><div class="animal-preview"><span class="animal-face">${animals[p.avatar] || animals.lion}</span></div><small>${escapeHtml(p.nickname)}</small></div>`
   ).join('');
   if (lobbyTarget) lobbyTarget.innerHTML = html;
   if (gameTarget) gameTarget.innerHTML = html;
@@ -715,12 +692,11 @@ function hostReceive(connection,data) {
       return;
     }
     const avatar = String(data.avatar || 'lion').slice(0,20);
-    const skin = String(data.skin || 'teal').slice(0,20);
     if (joinPolicy === 'manual') {
-      pendingPlayers[connection.peer] = { nickname:name, avatar, skin, peerId:connection.peer, connection };
+      pendingPlayers[connection.peer] = { nickname:name, avatar, peerId:connection.peer, connection };
       connection.send({type:'WAITING_APPROVAL', nickname:name});
     } else {
-      players[connection.peer] = { peerId:connection.peer, nickname:name, avatar, skin, score:0, streak:0, answered:false, viewIndex:0, connection };
+      players[connection.peer] = { peerId:connection.peer, nickname:name, avatar, score:0, streak:0, answered:false, viewIndex:0, connection };
       connection.send({type:'JOINED', nickname:name});
     }
     renderPlayers();
@@ -901,7 +877,7 @@ function joinRoom() {
       joined = true;
       joiningInProgress = false;
       clearTimeout(timeout);
-      hostConnection.send({type:'JOIN', nickname, avatar:selectedAvatar, skin:selectedSkin});
+      hostConnection.send({type:'JOIN', nickname, avatar:selectedAvatar});
     });
     hostConnection.on('data', data => {
       handlePlayerData(data);
@@ -1147,11 +1123,8 @@ window.addEventListener('DOMContentLoaded', () => {
   catch { questions = []; }
   try {
     playerWallet = Number(localStorage.getItem('dot_avatar_wallet') || '0');
-    ownedSkins = JSON.parse(localStorage.getItem('dot_avatar_owned') || '["teal"]');
-    selectedSkin = localStorage.getItem('dot_avatar_selected') || 'teal';
   } catch (error) {
     playerWallet = 0;
-    ownedSkins = ['teal'];
   }
   renderQuestions();
   renderAvatarShop();
