@@ -52,6 +52,23 @@
     #confetti { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; z-index:20; }
     #toast { position:fixed; right:16px; bottom:16px; background:var(--navy); color:white; border-radius:8px; padding:10px 14px; opacity:0; transition:.2s; z-index:30; }
     #toast.show { opacity:1; }
+    #admin-lock { max-width:420px; margin:50px auto; text-align:center; }
+    #admin-lock input { margin-bottom:8px; }
+    .header-login { border:1px solid #ffffff55; background:#ffffff18; color:white; border-radius:20px; padding:8px 12px; font-weight:800; }
+    .airport-lobby { position:relative; min-height:220px; overflow:hidden; border-radius:14px; background:linear-gradient(180deg,#8FD7F5 0 58%,#EAF7FF 58% 66%,#6E7C86 66% 100%); border:2px solid #ffffffaa; }
+    .airport-lobby:before { content:"✈"; position:absolute; right:18px; top:18px; font-size:52px; filter:drop-shadow(0 5px 3px #102a4333); }
+    .runway-markers { position:absolute; left:0; right:0; bottom:28px; height:4px; background:repeating-linear-gradient(90deg,#fff 0 26px,transparent 26px 52px); }
+    .lobby-avatars { position:absolute; left:12px; right:12px; bottom:38px; display:flex; align-items:flex-end; justify-content:center; gap:12px; flex-wrap:wrap; }
+    .avatar-player { text-align:center; font-weight:800; color:var(--navy); min-width:58px; }
+    .avatar-person { display:grid; place-items:center; width:56px; height:56px; border-radius:50%; background:var(--avatar-shirt,#0097A7); border:4px solid white; box-shadow:0 5px 12px #102a4333; font-size:34px; }
+    .avatar-player.dancing .avatar-person { animation:dance .55s ease-in-out infinite alternate; }
+    @keyframes dance { from { transform:translateY(0) rotate(-8deg); } to { transform:translateY(-12px) rotate(8deg); } }
+    .shop-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+    .shop-item { border:1px solid #d9e2ec; border-radius:10px; padding:8px; text-align:center; background:white; }
+    .shop-item.selected { border:2px solid var(--gold); }
+    .skin-preview { display:block; font-size:30px; }
+    .chat-panel { max-height:150px; overflow:auto; border:1px solid #d9e2ec; border-radius:10px; padding:8px; background:#f8fafc; text-align:left; }
+    .chat-row { margin:4px 0; }
   </style>
 </head>
 <body>
@@ -63,9 +80,20 @@
     <button id="tab-admin" class="active" onclick="showRole('admin')">Admin</button>
     <button id="tab-player" onclick="showRole('player')">Player</button>
   </div>
+  <button id="header-admin-login" class="header-login" onclick="openAdminLogin()">Admin Login</button>
 </header>
 <main>
-  <section id="admin">
+  <section id="admin-lock" class="card">
+    <h2>Admin Login</h2>
+    <p>Use your username and password to manage the quiz.</p>
+    <label for="admin-user">Username</label>
+    <input id="admin-user" autocomplete="username" placeholder="Username">
+    <label for="admin-pass">Password</label>
+    <input id="admin-pass" type="password" autocomplete="current-password" placeholder="Password">
+    <button class="btn primary" style="margin-top:8px" onclick="loginAdmin()">Login</button>
+    <p id="admin-login-error" style="color:var(--red);font-weight:700"></p>
+  </section>
+  <section id="admin" class="hidden">
     <div class="grid">
       <div>
         <div class="card">
@@ -139,6 +167,11 @@
           <img id="host-question-image" class="question-image hidden" alt="Question picture">
           <p id="host-question"></p>
           <p id="host-answer"></p>
+          <div id="host-chat-panel" class="chat-panel" style="margin:8px 0"></div>
+          <div style="display:flex;gap:6px">
+            <input id="host-chat-input" maxlength="120" placeholder="Chat with players">
+            <button class="btn primary" onclick="sendHostChat()">Send</button>
+          </div>
           <button class="btn primary" onclick="nextQuestion()">Next</button>
           <button class="btn navy" onclick="backToLobby()">Back to Lobby</button>
         </div>
@@ -154,11 +187,32 @@
         <input id="join-code" style="text-transform:uppercase" maxlength="6">
         <label for="nickname">Nickname</label>
         <input id="nickname" maxlength="24">
+        <label>Choose avatar</label>
+        <div id="avatar-picker" class="shop-grid"></div>
+        <label>Avatar clothes (buy with points)</label>
+        <div id="skin-shop" class="shop-grid"></div>
+        <p style="margin-top:8px">Points: <strong id="player-wallet">0</strong></p>
         <button class="btn primary" style="margin-top:12px" onclick="joinRoom()">Join</button>
         <p id="join-error"></p>
       </div>
       <div id="wait-screen" class="hidden">
         <h2 id="welcome">Waiting for the host...</h2>
+        <div id="airport-lobby" class="airport-lobby">
+          <div class="lobby-avatars" id="lobby-avatars"></div>
+          <div class="runway-markers"></div>
+        </div>
+        <div style="display:flex;gap:6px;margin:10px 0;flex-wrap:wrap">
+          <button class="btn" onclick="sendEmoji('👏')">👏</button>
+          <button class="btn" onclick="sendEmoji('🎉')">🎉</button>
+          <button class="btn" onclick="sendEmoji('✈️')">✈️</button>
+          <button class="btn" onclick="sendEmoji('😂')">😂</button>
+          <button id="mic-btn" class="btn primary" onclick="toggleMic()">Mic Off</button>
+        </div>
+        <div id="chat-panel" class="chat-panel"></div>
+        <div style="display:flex;gap:6px;margin-top:8px">
+          <input id="chat-input" maxlength="120" placeholder="Chat with players">
+          <button class="btn primary" onclick="sendChat()">Send</button>
+        </div>
       </div>
       <div id="game-screen" class="hidden">
         <h3 id="game-progress"></h3>
@@ -171,6 +225,12 @@
         </div>
         <p id="result"></p>
         <button id="player-next-btn" class="btn gold hidden" style="margin-top:10px" onclick="nextPlayerQuestion()">Next Question</button>
+        <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
+          <button class="btn" onclick="sendEmoji('👏')">👏</button>
+          <button class="btn" onclick="sendEmoji('🎉')">🎉</button>
+          <button class="btn" onclick="sendEmoji('😂')">😂</button>
+        </div>
+        <div id="game-chat-panel" class="chat-panel" style="margin-top:8px"></div>
       </div>
       <div id="end-screen" class="hidden">
         <h2>Quiz Finished</h2>
@@ -182,17 +242,94 @@
 
 <script>
 const STORAGE_KEY = 'dot_tfsu_ncr_quiz';
+const ADMIN_USERNAME = 'DOTADMIN';
+const ADMIN_PASSWORD = 'DOT2026';
 let questions = [], editingIndex = -1, currentImageBase64 = '';
 let peer, roomCode = '', players = {}, pendingPlayers = {}, joinPolicy = 'manual';
 let deck = [], current = -1, active = false, hostReady = false;
 let hostConnection, nickname = '', score = 0, streak = 0, answered = false;
 let playerRequestedNext = false;
+let selectedAvatar = '🧑';
+let selectedSkin = 'teal';
+let ownedSkins = ['teal'];
+let playerWallet = 0;
+let micStream = null;
+let micCall = null;
+let clientPeer = null;
+
+function loginAdmin() {
+  const username = document.getElementById('admin-user').value.trim();
+  const password = document.getElementById('admin-pass').value;
+  if (username !== ADMIN_USERNAME || password !== ADMIN_PASSWORD) {
+    document.getElementById('admin-login-error').textContent = 'Incorrect username or password.';
+    return;
+  }
+  document.getElementById('admin-login-error').textContent = '';
+  document.getElementById('admin-lock').classList.add('hidden');
+  document.getElementById('admin').classList.remove('hidden');
+  document.getElementById('admin-user').value = '';
+  document.getElementById('admin-pass').value = '';
+  initHost();
+  toast('Admin access granted.');
+}
 
 function toast(message) {
   const el = document.getElementById('toast');
   el.textContent = message;
   el.classList.add('show');
   setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+function openAdminLogin() {
+  const room = new URLSearchParams(location.search).get('room');
+  if (room) {
+    document.getElementById('player').classList.add('hidden');
+  }
+  document.getElementById('admin-lock').classList.remove('hidden');
+  document.getElementById('admin').classList.add('hidden');
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+
+function renderAvatarShop() {
+  const avatars = ['🧑','👩','👨','🧕','🧑🏻','👩🏽'];
+  const picker = document.getElementById('avatar-picker');
+  if (picker) picker.innerHTML = avatars.map((avatar,i) =>
+    `<button type="button" class="shop-item ${selectedAvatar === avatar ? 'selected' : ''}" onclick="selectAvatar('${avatar}')"><span class="skin-preview">${avatar}</span></button>`
+  ).join('');
+
+  const skins = [
+    {id:'teal',name:'DOT Teal',price:0,color:'#0097A7'},
+    {id:'gold',name:'Gold',price:100,color:'#FDB913'},
+    {id:'navy',name:'Navy',price:200,color:'#0B1F3A'},
+    {id:'red',name:'Coral',price:300,color:'#D64550'},
+    {id:'green',name:'Island Green',price:400,color:'#168C5A'},
+    {id:'blue',name:'Ocean Blue',price:500,color:'#1D63B8'}
+  ];
+  const shop = document.getElementById('skin-shop');
+  if (shop) shop.innerHTML = skins.map(skin =>
+    `<button type="button" class="shop-item ${selectedSkin === skin.id ? 'selected' : ''}" onclick="buySkin('${skin.id}',${skin.price})"><span class="skin-preview" style="color:${skin.color}">👕</span><strong>${skin.name}</strong><br>${ownedSkins.includes(skin.id) ? 'Owned' : skin.price + ' pts'}</button>`
+  ).join('');
+  const wallet = document.getElementById('player-wallet');
+  if (wallet) wallet.textContent = playerWallet;
+}
+
+function selectAvatar(avatar) {
+  selectedAvatar = avatar;
+  renderAvatarShop();
+}
+
+function buySkin(id, price) {
+  if (!ownedSkins.includes(id)) {
+    if (playerWallet < price) return toast(`Need ${price} points.`);
+    playerWallet -= price;
+    ownedSkins.push(id);
+    localStorage.setItem('dot_avatar_wallet', String(playerWallet));
+    localStorage.setItem('dot_avatar_owned', JSON.stringify(ownedSkins));
+  }
+  selectedSkin = id;
+  localStorage.setItem('dot_avatar_selected', selectedSkin);
+  renderAvatarShop();
+  toast('Avatar clothes updated.');
 }
 
 function handleQuestionImage(event) {
@@ -235,6 +372,9 @@ function escapeHtml(value) {
 }
 
 function showRole(role) {
+  const sharedRoom = new URLSearchParams(location.search).get('room');
+  if (sharedRoom && role === 'admin') return;
+  if (!sharedRoom && role === 'player') return;
   document.getElementById('admin').classList.toggle('hidden', role !== 'admin');
   document.getElementById('player').classList.toggle('hidden', role !== 'player');
   document.getElementById('tab-admin').classList.toggle('active', role === 'admin');
@@ -401,6 +541,16 @@ function initHost() {
       renderPlayers();
     });
   });
+  peer.on('call', call => {
+    call.answer();
+    call.on('stream', stream => {
+      const audio = document.createElement('audio');
+      audio.srcObject = stream;
+      audio.autoplay = true;
+      audio.muted = false;
+      document.body.appendChild(audio);
+    });
+  });
   peer.on('error', error => {
     hostReady = false;
     document.getElementById('host-status').textContent = 'Room unavailable';
@@ -438,10 +588,11 @@ function acceptPlayer(peerId) {
   const request = pendingPlayers[peerId];
   if (!request) return;
   const connection = request.connection;
-  players[peerId] = { nickname:request.nickname, score:0, streak:0, answered:false, connection };
+  players[peerId] = { nickname:request.nickname, avatar:request.avatar || '🧑', skin:request.skin || 'teal', score:0, streak:0, answered:false, viewIndex:0, connection };
   delete pendingPlayers[peerId];
   connection.send({type:'JOINED', nickname:request.nickname});
   renderPlayers();
+  broadcastLobby();
   toast(`${request.nickname} joined.`);
 }
 
@@ -454,21 +605,83 @@ function rejectPlayer(peerId) {
   renderPlayers();
 }
 
+function broadcastLobby() {
+  const lobby = Object.values(players).map(p => ({
+    nickname:p.nickname,
+    avatar:p.avatar || '🧑',
+    skin:p.skin || 'teal',
+    score:p.score
+  }));
+  Object.values(players).forEach(p => p.connection.send({type:'LOBBY_PLAYERS', lobby}));
+  renderLobbyAvatars(lobby);
+}
+
+function sendHostChat() {
+  const input = document.getElementById('host-chat-input');
+  const text = input ? input.value.trim() : '';
+  if (!text) return;
+  broadcastChat('Host', text);
+  input.value = '';
+}
+
+function broadcastChat(nickname, text) {
+  Object.values(players).forEach(p => p.connection.send({type:'CHAT', nickname, text}));
+  addChatMessage(nickname, text);
+}
+
+function renderLobbyAvatars(lobby) {
+  const target = document.getElementById('lobby-avatars');
+  if (!target) return;
+  const colors = {teal:'#0097A7',gold:'#FDB913',navy:'#0B1F3A',red:'#D64550',green:'#168C5A',blue:'#1D63B8'};
+  target.innerHTML = lobby.map(p =>
+    `<div class="avatar-player" data-nickname="${escapeHtml(p.nickname)}"><div class="avatar-person" style="--avatar-shirt:${colors[p.skin] || colors.teal};background:${colors[p.skin] || colors.teal}">${escapeHtml(p.avatar)}</div><small>${escapeHtml(p.nickname)}</small></div>`
+  ).join('');
+}
+
+function addChatMessage(nickname, text) {
+  [document.getElementById('chat-panel'), document.getElementById('game-chat-panel'), document.getElementById('host-chat-panel')].forEach(panel => {
+    if (!panel) return;
+    const row = document.createElement('div');
+    row.className = 'chat-row';
+    row.innerHTML = `<strong>${escapeHtml(nickname)}:</strong> ${escapeHtml(text)}`;
+    panel.appendChild(row);
+    panel.scrollTop = panel.scrollHeight;
+  });
+}
+
 function hostReceive(connection,data) {
   if (data.type === 'JOIN') {
     const name = String(data.nickname || '').trim().slice(0,24);
     if (!name) return;
+    const avatar = String(data.avatar || '🧑').slice(0,8);
+    const skin = String(data.skin || 'teal').slice(0,20);
     if (joinPolicy === 'manual') {
-      pendingPlayers[connection.peer] = { nickname:name, peerId:connection.peer, connection };
+      pendingPlayers[connection.peer] = { nickname:name, avatar, skin, peerId:connection.peer, connection };
       connection.send({type:'WAITING_APPROVAL', nickname:name});
     } else {
-      players[connection.peer] = { nickname:name, score:0, streak:0, answered:false, connection };
+      players[connection.peer] = { nickname:name, avatar, skin, score:0, streak:0, answered:false, viewIndex:0, connection };
       connection.send({type:'JOINED', nickname:name});
     }
     renderPlayers();
+    broadcastLobby();
+  } else if (data.type === 'CHAT') {
+    const player = players[connection.peer];
+    if (!player) return;
+    const text = String(data.text || '').trim().slice(0,120);
+    if (!text) return;
+    broadcastChat(player.nickname, text);
   } else if (data.type === 'PLAYER_NEXT') {
     if (!active) return;
-    nextQuestion();
+    const player = players[connection.peer];
+    if (!player) return;
+    const nextIndex = (player.viewIndex || 0) + 1;
+    if (nextIndex < deck.length) {
+      player.viewIndex = nextIndex;
+      sendQuestionToPlayer(player, nextIndex);
+    } else {
+      const leaderboard = Object.values(players).sort((a,b) => b.score-a.score).map(p => ({nickname:p.nickname,score:p.score}));
+      connection.send({type:'GAME_OVER', leaderboard});
+    }
   } else if (data.type === 'ANSWER') {
     const player = players[connection.peer];
     if (!player || !active || player.answered) return;
@@ -494,7 +707,7 @@ function startGame() {
   });
   active = true;
   current = 0;
-  Object.values(players).forEach(p => { p.score = 0; p.streak = 0; p.answered = false; });
+  Object.values(players).forEach(p => { p.score = 0; p.streak = 0; p.answered = false; p.viewIndex = 0; });
   broadcastQuestion();
 }
 
@@ -509,8 +722,16 @@ function broadcastQuestion() {
   document.getElementById('host-answer').textContent = `Answer: ${q.type === 'mc' ? q.options[q.correct] : q.answerText}`;
   Object.values(players).forEach(p => {
     p.answered = false;
+    p.viewIndex = current;
     p.connection.send({type:'QUESTION', index:current+1, total:deck.length, q});
   });
+}
+
+function sendQuestionToPlayer(player, index) {
+  const q = deck[index];
+  if (!q) return;
+  player.answered = false;
+  player.connection.send({type:'QUESTION', index:index+1, total:deck.length, q});
 }
 
 function nextQuestion() {
@@ -563,7 +784,7 @@ function joinRoom() {
     document.getElementById('join-error').textContent = 'Could not load the connection service. Refresh and try again.';
     return;
   }
-  const client = new Peer();
+  clientPeer = new Peer();
   const btn = document.querySelector('#join-screen .primary');
   btn.disabled = true;
   let joined = false;
@@ -571,15 +792,15 @@ function joinRoom() {
     if (joined) return;
     document.getElementById('join-error').textContent = 'Could not connect. Keep the host page open and try again.';
     btn.disabled = false;
-    try { client.destroy(); } catch (error) {}
+    try { clientPeer.destroy(); } catch (error) {}
   }, 12000);
 
-  client.on('open', () => {
-    hostConnection = client.connect('DOTNCR-' + code, {reliable:true});
+  clientPeer.on('open', () => {
+    hostConnection = clientPeer.connect('DOTNCR-' + code, {reliable:true});
     hostConnection.on('open', () => {
       joined = true;
       clearTimeout(timeout);
-      hostConnection.send({type:'JOIN', nickname});
+      hostConnection.send({type:'JOIN', nickname, avatar:selectedAvatar, skin:selectedSkin});
     });
     hostConnection.on('data', data => {
       handlePlayerData(data);
@@ -599,7 +820,7 @@ function joinRoom() {
       }
     });
   });
-  client.on('error', () => {
+  clientPeer.on('error', () => {
     clearTimeout(timeout);
     document.getElementById('join-error').textContent = 'Could not connect to the room server. Check your internet connection.';
     btn.disabled = false;
@@ -607,7 +828,11 @@ function joinRoom() {
 }
 
 function handlePlayerData(data) {
-  if (data.type === 'WAITING_APPROVAL') {
+  if (data.type === 'LOBBY_PLAYERS') {
+    renderLobbyAvatars(data.lobby);
+  } else if (data.type === 'CHAT') {
+    addChatMessage(data.nickname, data.text);
+  } else if (data.type === 'WAITING_APPROVAL') {
     document.getElementById('join-screen').classList.add('hidden');
     document.getElementById('wait-screen').classList.remove('hidden');
     document.getElementById('welcome').textContent = `Welcome, ${data.nickname}! Waiting for the host to approve you...`;
@@ -645,7 +870,15 @@ function handlePlayerData(data) {
   } else if (data.type === 'RESULT') {
     document.getElementById('result').textContent = data.correct ? 'Correct! +100 points' : `Not quite. Correct answer: ${data.answer}`;
     document.getElementById('player-next-btn').classList.remove('hidden');
-    if (data.correct) celebrate();
+    if (data.correct) {
+      playerWallet += 100;
+      localStorage.setItem('dot_avatar_wallet', String(playerWallet));
+      document.getElementById('player-wallet').textContent = playerWallet;
+      renderAvatarShop();
+      document.querySelectorAll('.avatar-player').forEach(node => node.classList.add('dancing'));
+      setTimeout(() => document.querySelectorAll('.avatar-player').forEach(node => node.classList.remove('dancing')), 1800);
+      celebrate();
+    }
   } else if (data.type === 'GAME_OVER') {
     document.getElementById('game-screen').classList.add('hidden');
     document.getElementById('end-screen').classList.remove('hidden');
@@ -658,6 +891,45 @@ function handlePlayerData(data) {
   } else if (data.type === 'LOBBY') {
     document.getElementById('game-screen').classList.add('hidden');
     document.getElementById('wait-screen').classList.remove('hidden');
+  }
+}
+
+function sendChat() {
+  if (!hostConnection) return toast('The host is not connected.');
+  const input = document.getElementById('chat-input');
+  const text = input ? input.value.trim() : '';
+  if (!text) return;
+  hostConnection.send({type:'CHAT', text});
+  input.value = '';
+}
+
+function sendEmoji(emoji) {
+  if (!hostConnection) return toast('The host is not connected.');
+  hostConnection.send({type:'CHAT', text:emoji});
+  const targets = document.querySelectorAll('.avatar-player');
+  targets.forEach(node => node.classList.add('dancing'));
+  setTimeout(() => targets.forEach(node => node.classList.remove('dancing')), 900);
+}
+
+async function toggleMic() {
+  const button = document.getElementById('mic-btn');
+  if (micStream) {
+    micStream.getTracks().forEach(track => track.stop());
+    micStream = null;
+    if (micCall) micCall.close();
+    micCall = null;
+    if (button) button.textContent = 'Mic Off';
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia) return toast('Microphone is not supported in this browser.');
+  if (!hostConnection) return toast('Join the room before using the microphone.');
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+    const hostId = 'DOTNCR-' + document.getElementById('join-code').value.trim().toUpperCase();
+    micCall = clientPeer.call(hostId, micStream);
+    if (button) button.textContent = 'Mic On';
+  } catch (error) {
+    toast('Microphone permission was not granted.');
   }
 }
 
@@ -721,14 +993,26 @@ document.addEventListener('paste', event => {
 window.addEventListener('DOMContentLoaded', () => {
   try { questions = JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
   catch { questions = []; }
+  try {
+    playerWallet = Number(localStorage.getItem('dot_avatar_wallet') || '0');
+    ownedSkins = JSON.parse(localStorage.getItem('dot_avatar_owned') || '["teal"]');
+    selectedSkin = localStorage.getItem('dot_avatar_selected') || 'teal';
+  } catch (error) {
+    playerWallet = 0;
+    ownedSkins = ['teal'];
+  }
   renderQuestions();
+  renderAvatarShop();
   const room = new URLSearchParams(location.search).get('room');
   if (room) {
     document.getElementById('join-code').value = room.toUpperCase();
+    document.getElementById('admin-lock').classList.add('hidden');
     showRole('player');
     document.getElementById('tab-admin').classList.add('hidden');
+    document.getElementById('tab-player').classList.add('hidden');
   } else {
-    initHost();
+    document.getElementById('tab-player').classList.add('hidden');
+    document.getElementById('admin').classList.add('hidden');
   }
 });
 </script>
