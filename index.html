@@ -7,10 +7,10 @@
   <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <style>
-    :root { --navy:#101B3D; --teal:#00A6A6; --gold:#FFCB45; --red:#EF476F; --blue:#3A86FF; --green:#06A77D; --bg:#EEF3F8; --surface:#FFFFFF; --ink:#16213E; --muted:#667085; }
+    :root { --navy:#0B1F3A; --deep-navy:#07172B; --teal:#0097A7; --sea-blue:#1D63B8; --gold:#FDB913; --sun-gold:#F7A800; --red:#D64550; --green:#168C5A; --bg:#EAF3F5; --surface:#FFFFFF; --ink:#102A43; --muted:#627D98; }
     * { box-sizing:border-box; }
-    body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:linear-gradient(135deg,#EEF3F8 0%,#E7F7F7 100%); color:var(--ink); }
-    header { padding:16px 22px; color:white; background:linear-gradient(135deg,var(--navy),#146C94 58%,var(--teal)); display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; box-shadow:0 8px 24px #101b3d22; }
+    body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:linear-gradient(135deg,#F4F8FA 0%,#E0F3F5 55%,#FFF7DE 100%); color:var(--ink); }
+    header { padding:16px 22px; color:white; background:linear-gradient(135deg,var(--deep-navy) 0%,var(--navy) 48%,var(--teal) 100%); display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; box-shadow:0 8px 24px #07172B35; border-bottom:4px solid var(--gold); }
     button, input, textarea, select { font:inherit; }
     button { cursor:pointer; }
     main { max-width:1100px; margin:auto; padding:18px; }
@@ -23,12 +23,12 @@
     .btn { border:0; border-radius:10px; padding:10px 14px; font-weight:800; transition:.15s ease; }
     .btn:hover { transform:translateY(-1px); filter:brightness(.98); }
     .btn:disabled { opacity:.55; cursor:not-allowed; transform:none; }
-    .primary { background:var(--teal); color:white; }
+    .primary { background:linear-gradient(135deg,var(--teal),#007A86); color:white; }
     .navy { background:var(--navy); color:white; }
-    .gold { background:var(--gold); color:var(--navy); }
+    .gold { background:linear-gradient(135deg,var(--gold),var(--sun-gold)); color:var(--navy); }
     .danger { background:var(--red); color:white; }
     .tabs button { border:1px solid #ffffff55; background:#ffffff18; color:white; border-radius:20px; padding:8px 12px; }
-    .tabs button.active { background:var(--gold); color:var(--navy); }
+    .tabs button.active { background:var(--gold); color:var(--navy); box-shadow:0 4px 12px #FDB91355; }
     .options { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
     .options label { display:flex; gap:7px; align-items:center; margin:0; }
     .options input { width:auto; }
@@ -107,6 +107,7 @@
             <div>
               <div>Room code</div>
               <div id="room-code" class="room-code">------</div>
+              <div id="host-status" style="margin:6px 0">Connecting...</div>
               <button class="btn gold" onclick="copyLink()">Copy link</button>
             </div>
           </div>
@@ -176,7 +177,7 @@
 const STORAGE_KEY = 'dot_tfsu_ncr_quiz';
 let questions = [], editingIndex = -1, currentImageBase64 = '';
 let peer, roomCode = '', players = {}, pendingPlayers = {}, joinPolicy = 'manual';
-let deck = [], current = -1, active = false;
+let deck = [], current = -1, active = false, hostReady = false;
 let hostConnection, nickname = '', score = 0, streak = 0, answered = false;
 
 function toast(message) {
@@ -362,11 +363,23 @@ function shuffle(array) {
 }
 
 function initHost() {
+  if (typeof Peer === 'undefined') {
+    document.getElementById('host-status').textContent = 'Connection library unavailable';
+    document.getElementById('start-btn').disabled = true;
+    toast('Refresh the page. The connection library could not load.');
+    return;
+  }
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   roomCode = Array.from({length:6}, () => chars[Math.floor(Math.random()*chars.length)]).join('');
+  hostReady = false;
+  document.getElementById('host-status').textContent = 'Connecting...';
+  document.getElementById('start-btn').disabled = true;
   peer = new Peer('DOTNCR-' + roomCode);
   peer.on('open', () => {
+    hostReady = true;
     document.getElementById('room-code').textContent = roomCode;
+    document.getElementById('host-status').textContent = 'Room live';
+    document.getElementById('start-btn').disabled = false;
     document.getElementById('qrcode').innerHTML = '';
     const url = new URL(location.href);
     url.searchParams.set('room', roomCode);
@@ -380,7 +393,12 @@ function initHost() {
       renderPlayers();
     });
   });
-  peer.on('error', () => toast('Could not create room. Check internet connection.'));
+  peer.on('error', error => {
+    hostReady = false;
+    document.getElementById('host-status').textContent = 'Room unavailable';
+    document.getElementById('start-btn').disabled = true;
+    toast('Could not create room. Check internet or refresh the page.');
+  });
 }
 
 function renderPlayers() {
@@ -502,6 +520,7 @@ function backToLobby() {
 }
 
 function copyLink() {
+  if (!hostReady) return toast('Wait until the room status is live.');
   const url = new URL(location.href);
   url.searchParams.set('room', roomCode);
   copyText(url.href).then(() => toast('Link copied.'));
@@ -529,13 +548,51 @@ function joinRoom() {
     document.getElementById('join-error').textContent = 'Enter a room code and nickname.';
     return;
   }
+  if (typeof Peer === 'undefined') {
+    document.getElementById('join-error').textContent = 'Could not load the connection service. Refresh and try again.';
+    return;
+  }
   const client = new Peer();
+  const btn = document.querySelector('#join-screen .primary');
+  btn.disabled = true;
+  let joined = false;
+  const timeout = setTimeout(() => {
+    if (joined) return;
+    document.getElementById('join-error').textContent = 'Could not connect. Keep the host page open and try again.';
+    btn.disabled = false;
+    try { client.destroy(); } catch (error) {}
+  }, 12000);
+
   client.on('open', () => {
     hostConnection = client.connect('DOTNCR-' + code, {reliable:true});
-    hostConnection.on('open', () => hostConnection.send({type:'JOIN', nickname}));
-    hostConnection.on('data', handlePlayerData);
+    hostConnection.on('open', () => {
+      joined = true;
+      clearTimeout(timeout);
+      hostConnection.send({type:'JOIN', nickname});
+    });
+    hostConnection.on('data', data => {
+      handlePlayerData(data);
+      if (['JOINED','WAITING_APPROVAL','REJECTED'].includes(data.type)) {
+        clearTimeout(timeout);
+        btn.disabled = false;
+      }
+    });
+    hostConnection.on('error', () => {
+      clearTimeout(timeout);
+      document.getElementById('join-error').textContent = 'Could not reach the room. Check the code and keep the host page open.';
+      btn.disabled = false;
+    });
+    hostConnection.on('close', () => {
+      if (!document.getElementById('game-screen').classList.contains('hidden')) {
+        document.getElementById('join-error').textContent = 'The host disconnected.';
+      }
+    });
   });
-  client.on('error', () => document.getElementById('join-error').textContent = 'Could not connect to the room.');
+  client.on('error', () => {
+    clearTimeout(timeout);
+    document.getElementById('join-error').textContent = 'Could not connect to the room server. Check your internet connection.';
+    btn.disabled = false;
+  });
 }
 
 function handlePlayerData(data) {
