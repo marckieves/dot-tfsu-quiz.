@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DOT-TFSU NCR Quiz</title>
+  <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    :root { --navy:#0B1F3A; --teal:#008B9A; --gold:#FDB913; --red:#E63946; --blue:#1D63B8; --green:#1E9E63; --bg:#F0F4F8; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--navy); }
+    header { padding:14px 18px; color:white; background:linear-gradient(135deg,var(--navy),var(--teal)); display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+    button, input, textarea, select { font:inherit; }
+    button { cursor:pointer; }
+    main { max-width:1100px; margin:auto; padding:18px; }
+    .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+    @media(max-width:800px) { .grid { grid-template-columns:1fr; } }
+    .card { background:white; border-radius:12px; padding:16px; margin-bottom:16px; box-shadow:0 4px 16px #102a4314; }
+    .hidden { display:none !important; }
+    label { display:block; margin:10px 0 5px; font-weight:700; }
+    input, textarea, select { width:100%; padding:10px; border:1px solid #ccd7e2; border-radius:8px; }
+    .btn { border:0; border-radius:8px; padding:9px 13px; font-weight:700; }
+    .primary { background:var(--teal); color:white; }
+    .navy { background:var(--navy); color:white; }
+    .gold { background:var(--gold); color:var(--navy); }
+    .danger { background:var(--red); color:white; }
+    .tabs button { border:1px solid #ffffff55; background:#ffffff18; color:white; border-radius:20px; padding:8px 12px; }
+    .tabs button.active { background:var(--gold); color:var(--navy); }
+    .options { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    .options label { display:flex; gap:7px; align-items:center; margin:0; }
+    .options input { width:auto; }
+    .question { border:1px solid #dde5ed; border-radius:8px; padding:10px; margin-top:8px; display:flex; justify-content:space-between; gap:8px; }
+    .question-image { display:block; max-width:100%; max-height:220px; margin:8px auto; border-radius:8px; object-fit:contain; }
+    #qrcode { width:116px; height:116px; background:white; padding:8px; border-radius:8px; }
+    .room { display:flex; align-items:center; gap:16px; background:var(--navy); color:white; border-radius:12px; padding:14px; }
+    .room-code { font-size:28px; font-weight:800; letter-spacing:3px; color:var(--gold); }
+    .tiles { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px; }
+    .tile { border:0; border-radius:10px; min-height:70px; padding:14px; color:white; font-weight:800; text-align:left; }
+    .tile:nth-child(1) { background:var(--red); }
+    .tile:nth-child(2) { background:var(--blue); }
+    .tile:nth-child(3) { background:#C98A00; }
+    .tile:nth-child(4) { background:var(--green); }
+    #confetti { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; z-index:20; }
+    #toast { position:fixed; right:16px; bottom:16px; background:var(--navy); color:white; border-radius:8px; padding:10px 14px; opacity:0; transition:.2s; z-index:30; }
+    #toast.show { opacity:1; }
+  </style>
+</head>
+<body>
+<canvas id="confetti"></canvas>
+<div id="toast"></div>
+<header>
+  <strong>DOT-TFSU NCR | Live Quiz</strong>
+  <div class="tabs">
+    <button id="tab-admin" class="active" onclick="showRole('admin')">Admin</button>
+    <button id="tab-player" onclick="showRole('player')">Player</button>
+  </div>
+</header>
+<main>
+  <section id="admin">
+    <div class="grid">
+      <div>
+        <div class="card">
+          <h2 id="editor-title">Create Question</h2>
+          <label for="q-type">Question type</label>
+          <select id="q-type" onchange="toggleType()">
+            <option value="mc">Multiple choice</option>
+            <option value="id">Identification</option>
+          </select>
+          <label for="q-text">Question</label>
+          <textarea id="q-text" rows="3"></textarea>
+          <label for="q-image">Question picture (optional)</label>
+          <input id="q-image" type="file" accept="image/*" onchange="handleQuestionImage(event)">
+          <img id="q-image-preview" class="question-image hidden" alt="Question picture preview">
+          <div id="mc-fields">
+            <label>Choices (choose the correct answer)</label>
+            <div class="options">
+              <label><input type="radio" name="correct" value="0" checked><input id="opt0" placeholder="Option A"></label>
+              <label><input type="radio" name="correct" value="1"><input id="opt1" placeholder="Option B"></label>
+              <label><input type="radio" name="correct" value="2"><input id="opt2" placeholder="Option C"></label>
+              <label><input type="radio" name="correct" value="3"><input id="opt3" placeholder="Option D"></label>
+            </div>
+          </div>
+          <div id="id-fields" class="hidden">
+            <label for="id-answer">Accepted answer(s), separated by commas</label>
+            <input id="id-answer" placeholder="Example: Intramuros, Walled City">
+          </div>
+          <button class="btn primary" style="margin-top:12px" onclick="saveQuestion()">Save Question</button>
+          <button id="cancel-edit" class="btn" onclick="resetEditor()">Cancel</button>
+        </div>
+        <div class="card">
+          <h3>Saved Questions (<span id="q-count">0</span>)</h3>
+          <div id="q-list"></div>
+        </div>
+      </div>
+      <div>
+        <div class="card">
+          <h3>Host Room</h3>
+          <div class="room">
+            <div id="qrcode"></div>
+            <div>
+              <div>Room code</div>
+              <div id="room-code" class="room-code">------</div>
+              <button class="btn gold" onclick="copyLink()">Copy link</button>
+            </div>
+          </div>
+          <h4>Players: <span id="player-count">0</span></h4>
+          <div id="players">Waiting for players...</div>
+          <button id="start-btn" class="btn primary" style="margin-top:12px" onclick="startGame()">Start Quiz</button>
+        </div>
+        <div id="host-live" class="card hidden">
+          <h3 id="host-progress"></h3>
+          <img id="host-question-image" class="question-image hidden" alt="Question picture">
+          <p id="host-question"></p>
+          <p id="host-answer"></p>
+          <button class="btn primary" onclick="nextQuestion()">Next</button>
+          <button class="btn navy" onclick="backToLobby()">Back to Lobby</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="player" class="hidden">
+    <div class="card" style="max-width:520px;margin:auto">
+      <div id="join-screen">
+        <h2>Join Quiz</h2>
+        <label for="join-code">Room code</label>
+        <input id="join-code" style="text-transform:uppercase" maxlength="6">
+        <label for="nickname">Nickname</label>
+        <input id="nickname" maxlength="24">
+        <button class="btn primary" style="margin-top:12px" onclick="joinRoom()">Join</button>
+        <p id="join-error"></p>
+      </div>
+      <div id="wait-screen" class="hidden">
+        <h2 id="welcome">Waiting for the host...</h2>
+      </div>
+      <div id="game-screen" class="hidden">
+        <h3 id="game-progress"></h3>
+        <img id="game-question-image" class="question-image hidden" alt="Question picture">
+        <h2 id="game-question"></h2>
+        <div id="tiles" class="tiles"></div>
+        <div id="id-screen" class="hidden">
+          <input id="player-answer" placeholder="Type your answer">
+          <button class="btn primary" onclick="submitIdentification()">Submit</button>
+        </div>
+        <p id="result"></p>
+      </div>
+      <div id="end-screen" class="hidden">
+        <h2>Quiz Finished</h2>
+        <div id="leaderboard"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const STORAGE_KEY = 'dot_tfsu_ncr_quiz';
+let questions = [], editingIndex = -1, currentImageBase64 = '';
+let peer, roomCode = '', players = {}, deck = [], current = -1, active = false;
+let hostConnection, nickname = '', score = 0, streak = 0, answered = false;
+
+function toast(message) {
+  const el = document.getElementById('toast');
+  el.textContent = message;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+function handleQuestionImage(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  if (!file.type.startsWith('image/')) return toast('Please choose an image file.');
+
+  const reader = new FileReader();
+  reader.onload = () => {
+    const image = new Image();
+    image.onload = () => {
+      const canvas = document.createElement('canvas');
+      const maxWidth = 720;
+      let width = image.width;
+      let height = image.height;
+      if (width > maxWidth) {
+        height = Math.round(height * maxWidth / width);
+        width = maxWidth;
+      }
+      canvas.width = width;
+      canvas.height = height;
+      canvas.getContext('2d').drawImage(image, 0, 0, width, height);
+      currentImageBase64 = canvas.toDataURL('image/jpeg', 0.72);
+      const preview = document.getElementById('q-image-preview');
+      preview.src = currentImageBase64;
+      preview.classList.remove('hidden');
+    };
+    image.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function escapeHtml(value) {
+  const el = document.createElement('div');
+  el.textContent = value == null ? '' : String(value);
+  return el.innerHTML;
+}
+
+function showRole(role) {
+  document.getElementById('admin').classList.toggle('hidden', role !== 'admin');
+  document.getElementById('player').classList.toggle('hidden', role !== 'player');
+  document.getElementById('tab-admin').classList.toggle('active', role === 'admin');
+  document.getElementById('tab-player').classList.toggle('active', role === 'player');
+}
+
+function toggleType() {
+  const mc = document.getElementById('q-type').value === 'mc';
+  document.getElementById('mc-fields').classList.toggle('hidden', !mc);
+  document.getElementById('id-fields').classList.toggle('hidden', mc);
+}
+
+function saveQuestion() {
+  const type = document.getElementById('q-type').value;
+  const text = document.getElementById('q-text').value.trim();
+  if (!text) return toast('Enter a question.');
+
+  const q = { type, text, image: currentImageBase64 };
+  if (type === 'mc') {
+    q.options = [0,1,2,3].map(i => document.getElementById('opt' + i).value.trim());
+    if (q.options.some(v => !v)) return toast('Fill all four choices.');
+    q.correct = Number(document.querySelector('input[name="correct"]:checked').value);
+  } else {
+    q.answerText = document.getElementById('id-answer').value.trim();
+    if (!q.answerText) return toast('Enter an accepted answer.');
+  }
+
+  if (editingIndex >= 0) questions[editingIndex] = q;
+  else questions.push(q);
+  editingIndex = -1;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(questions));
+  resetEditor();
+  renderQuestions();
+  toast('Question saved.');
+}
+
+function resetEditor() {
+  document.getElementById('q-text').value = '';
+  document.getElementById('id-answer').value = '';
+  document.getElementById('q-image').value = '';
+  document.getElementById('q-image-preview').src = '';
+  document.getElementById('q-image-preview').classList.add('hidden');
+  currentImageBase64 = '';
+  [0,1,2,3].forEach(i => document.getElementById('opt' + i).value = '');
+  document.getElementById('cancel-edit').style.display = 'none';
+  document.getElementById('editor-title').textContent = 'Create Question';
+}
+
+function editQuestion(index) {
+  const q = questions[index];
+  editingIndex = index;
+  currentImageBase64 = q.image || '';
+  document.getElementById('editor-title').textContent = 'Edit Question';
+  document.getElementById('cancel-edit').style.display = '';
+  document.getElementById('q-type').value = q.type;
+  toggleType();
+  document.getElementById('q-text').value = q.text;
+  const preview = document.getElementById('q-image-preview');
+  preview.src = currentImageBase64;
+  preview.classList.toggle('hidden', !currentImageBase64);
+  if (q.type === 'mc') {
+    q.options.forEach((value,i) => document.getElementById('opt' + i).value = value);
+    document.querySelector(`input[name="correct"][value="${q.correct}"]`).checked = true;
+  } else {
+    document.getElementById('id-answer').value = q.answerText;
+  }
+}
+
+function deleteQuestion(index) {
+  questions.splice(index,1);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(questions));
+  renderQuestions();
+}
+
+function renderQuestions() {
+  document.getElementById('q-count').textContent = questions.length;
+  document.getElementById('q-list').innerHTML = questions.length
+    ? questions.map((q,i) => `<div class="question"><span>${i+1}. ${escapeHtml(q.text)}${q.image ? `<br><img src="${q.image}" alt="" style="max-width:120px;max-height:80px;margin-top:6px;border-radius:6px">` : ''}</span><span><button class="btn" onclick="editQuestion(${i})">Edit</button> <button class="btn danger" onclick="deleteQuestion(${i})">Delete</button></span></div>`).join('')
+    : 'No questions yet.';
+}
+
+function shuffle(array) {
+  const copy = [...array];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function initHost() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  roomCode = Array.from({length:6}, () => chars[Math.floor(Math.random()*chars.length)]).join('');
+  peer = new Peer('DOTNCR-' + roomCode);
+  peer.on('open', () => {
+    document.getElementById('room-code').textContent = roomCode;
+    document.getElementById('qrcode').innerHTML = '';
+    const url = new URL(location.href);
+    url.searchParams.set('room', roomCode);
+    new QRCode(document.getElementById('qrcode'), { text:url.href, width:100, height:100 });
+  });
+  peer.on('connection', connection => {
+    connection.on('data', data => hostReceive(connection,data));
+    connection.on('close', () => {
+      delete players[connection.peer];
+      renderPlayers();
+    });
+  });
+  peer.on('error', () => toast('Could not create room. Check internet connection.'));
+}
+
+function renderPlayers() {
+  const list = Object.values(players);
+  document.getElementById('player-count').textContent = list.length;
+  document.getElementById('players').innerHTML = list.length
+    ? list.map(p => `<div>${escapeHtml(p.nickname)} - ${p.score} pts</div>`).join('')
+    : 'Waiting for players...';
+}
+
+function hostReceive(connection,data) {
+  if (data.type === 'JOIN') {
+    const name = String(data.nickname || '').trim().slice(0,24);
+    if (!name) return;
+    players[connection.peer] = { nickname:name, score:0, streak:0, answered:false, connection };
+    connection.send({type:'JOINED', nickname:name});
+    renderPlayers();
+  } else if (data.type === 'ANSWER') {
+    const player = players[connection.peer];
+    if (!player || !active || player.answered) return;
+    player.answered = true;
+    const q = deck[current];
+    let correct = false;
+    if (q.type === 'mc') correct = data.answer === q.correct;
+    else correct = q.answerText.split(',').map(v => v.trim().toLowerCase()).includes(String(data.answer).trim().toLowerCase());
+    if (correct) { player.streak++; player.score += 1000 + player.streak * 100; }
+    else player.streak = 0;
+    connection.send({type:'RESULT', correct, score:player.score, streak:player.streak, answer:q.type === 'mc' ? q.options[q.correct] : q.answerText});
+    renderPlayers();
+  }
+}
+
+function startGame() {
+  if (!questions.length) return toast('Add at least one question first.');
+  deck = shuffle(questions).map(q => {
+    if (q.type !== 'mc') return {...q};
+    const choices = q.options.map((text,i) => ({text, correct:i === q.correct}));
+    const shuffled = shuffle(choices);
+    return {...q, options:shuffled.map(v => v.text), correct:shuffled.findIndex(v => v.correct)};
+  });
+  active = true;
+  current = 0;
+  Object.values(players).forEach(p => { p.score = 0; p.streak = 0; p.answered = false; });
+  broadcastQuestion();
+}
+
+function broadcastQuestion() {
+  const q = deck[current];
+  document.getElementById('host-live').classList.remove('hidden');
+  document.getElementById('host-progress').textContent = `Question ${current+1} of ${deck.length}`;
+  const hostImage = document.getElementById('host-question-image');
+  hostImage.src = q.image || '';
+  hostImage.classList.toggle('hidden', !q.image);
+  document.getElementById('host-question').textContent = q.text;
+  document.getElementById('host-answer').textContent = `Answer: ${q.type === 'mc' ? q.options[q.correct] : q.answerText}`;
+  Object.values(players).forEach(p => {
+    p.answered = false;
+    p.connection.send({type:'QUESTION', index:current+1, total:deck.length, q});
+  });
+}
+
+function nextQuestion() {
+  if (current + 1 < deck.length) {
+    current++;
+    broadcastQuestion();
+  } else {
+    active = false;
+    const leaderboard = Object.values(players).sort((a,b) => b.score-a.score).map(p => ({nickname:p.nickname,score:p.score}));
+    Object.values(players).forEach(p => p.connection.send({type:'GAME_OVER', leaderboard}));
+  }
+}
+
+function backToLobby() {
+  active = false;
+  document.getElementById('host-live').classList.add('hidden');
+  Object.values(players).forEach(p => p.connection.send({type:'LOBBY'}));
+}
+
+function copyLink() {
+  const url = new URL(location.href);
+  url.searchParams.set('room', roomCode);
+  copyText(url.href).then(() => toast('Link copied.'));
+}
+
+function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    return navigator.clipboard.writeText(text);
+  }
+  const input = document.createElement('textarea');
+  input.value = text;
+  input.style.position = 'fixed';
+  input.style.opacity = '0';
+  document.body.appendChild(input);
+  input.select();
+  document.execCommand('copy');
+  input.remove();
+  return Promise.resolve();
+}
+
+function joinRoom() {
+  const code = document.getElementById('join-code').value.trim().toUpperCase();
+  nickname = document.getElementById('nickname').value.trim();
+  if (code.length < 4 || !nickname) {
+    document.getElementById('join-error').textContent = 'Enter a room code and nickname.';
+    return;
+  }
+  const client = new Peer();
+  client.on('open', () => {
+    hostConnection = client.connect('DOTNCR-' + code, {reliable:true});
+    hostConnection.on('open', () => hostConnection.send({type:'JOIN', nickname}));
+    hostConnection.on('data', handlePlayerData);
+  });
+  client.on('error', () => document.getElementById('join-error').textContent = 'Could not connect to the room.');
+}
+
+function handlePlayerData(data) {
+  if (data.type === 'JOINED') {
+    document.getElementById('join-screen').classList.add('hidden');
+    document.getElementById('wait-screen').classList.remove('hidden');
+    document.getElementById('welcome').textContent = `Welcome, ${data.nickname}! Waiting for the host...`;
+  } else if (data.type === 'QUESTION') {
+    answered = false;
+    document.getElementById('wait-screen').classList.add('hidden');
+    document.getElementById('end-screen').classList.add('hidden');
+    document.getElementById('game-screen').classList.remove('hidden');
+    document.getElementById('game-progress').textContent = `Question ${data.index} of ${data.total}`;
+    const gameImage = document.getElementById('game-question-image');
+    gameImage.src = data.q.image || '';
+    gameImage.classList.toggle('hidden', !data.q.image);
+    document.getElementById('game-question').textContent = data.q.text;
+    document.getElementById('result').textContent = '';
+    if (data.q.type === 'mc') {
+      document.getElementById('tiles').classList.remove('hidden');
+      document.getElementById('id-screen').classList.add('hidden');
+      document.getElementById('tiles').innerHTML = data.q.options.map((value,i) => `<button class="tile" onclick="submitChoice(${i})">${escapeHtml(value)}</button>`).join('');
+    } else {
+      document.getElementById('tiles').classList.add('hidden');
+      document.getElementById('id-screen').classList.remove('hidden');
+      document.getElementById('player-answer').value = '';
+    }
+  } else if (data.type === 'RESULT') {
+    document.getElementById('result').textContent = data.correct ? `Correct! +${1000 + data.streak * 100} points` : `Not quite. Correct answer: ${data.answer}`;
+    if (data.correct) celebrate();
+  } else if (data.type === 'GAME_OVER') {
+    document.getElementById('game-screen').classList.add('hidden');
+    document.getElementById('end-screen').classList.remove('hidden');
+    document.getElementById('leaderboard').innerHTML = data.leaderboard.map((p,i) => `<div>${i+1}. ${escapeHtml(p.nickname)} - ${p.score} pts</div>`).join('');
+  } else if (data.type === 'LOBBY') {
+    document.getElementById('game-screen').classList.add('hidden');
+    document.getElementById('wait-screen').classList.remove('hidden');
+  }
+}
+
+function submitChoice(index) {
+  if (answered) return;
+  answered = true;
+  document.querySelectorAll('.tile').forEach(button => button.disabled = true);
+  hostConnection.send({type:'ANSWER', answer:index});
+}
+
+function submitIdentification() {
+  if (answered) return;
+  const answer = document.getElementById('player-answer').value.trim();
+  if (!answer) return toast('Type an answer.');
+  answered = true;
+  hostConnection.send({type:'ANSWER', answer});
+}
+
+function celebrate() {
+  const canvas = document.getElementById('confetti');
+  const ctx = canvas.getContext('2d');
+  canvas.width = innerWidth;
+  canvas.height = innerHeight;
+  const pieces = Array.from({length:100}, () => ({
+    x:Math.random()*canvas.width, y:-20-Math.random()*canvas.height,
+    size:5+Math.random()*8, color:['#FDB913','#008B9A','#E63946','#1E9E63','#1D63B8'][Math.floor(Math.random()*5)],
+    speed:2+Math.random()*4, drift:-2+Math.random()*4
+  }));
+  let frame = 0;
+  function draw() {
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    pieces.forEach(p => {
+      p.y += p.speed; p.x += p.drift;
+      ctx.fillStyle = p.color; ctx.fillRect(p.x,p.y,p.size,p.size);
+    });
+    if (++frame < 140) requestAnimationFrame(draw);
+    else ctx.clearRect(0,0,canvas.width,canvas.height);
+  }
+  draw();
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  try { questions = JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
+  catch { questions = []; }
+  renderQuestions();
+  initHost();
+  const room = new URLSearchParams(location.search).get('room');
+  if (room) {
+    document.getElementById('join-code').value = room.toUpperCase();
+    showRole('player');
+  }
+});
+</script>
+</body>
+</html>
